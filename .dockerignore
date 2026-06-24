@@ -1,0 +1,24 @@
+# Keep the build context small for the app image (build context = repo root).
+# Only pyproject.toml, uv.lock, and src/ are actually COPYed; everything below is
+# either huge (generated data, the venv) or irrelevant to the image.
+.git
+.venv
+__pycache__/
+*.py[cod]
+.pytest_cache
+.DS_Store
+
+# Generated lakehouse data (206 MB, regenerable) — mounted at runtime, never baked in.
+data/
+*.parquet
+
+# Forecast artifacts and Airflow logs — mounted at runtime, not build inputs.
+models/
+logs/
+airflow/logs/
+
+# Not needed inside the runtime image.
+docs/
+tests/
+data_generation/
+scripts/

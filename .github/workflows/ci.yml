@@ -1,0 +1,91 @@
+name: CI
+
+# Lint + test gate for the CPG sales-intelligence platform.
+# Two independent jobs:
+#   * lint  — ruff (fast, no Spark/Java) via `uvx`, so it needs nothing in pyproject.
+#   * test  — the full pytest suite, which spins a real PySpark 4.1.1 + delta-spark
+#             4.3.0 session, so it needs Java 17 and a cached Ivy dir for the Delta jar.
+# The API/LLM tests are hermetic (StubLLM + temp DuckDB), so NO secrets are required.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch: {}
+
+# A newer push to the same branch/PR cancels the in-flight run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # `uvx` fetches a pinned ruff on the fly — no need to add it to pyproject.
+      # Style violations and lint errors both fail the job; run the same two
+      # commands locally with `--fix` / no `--check` to auto-resolve them.
+      - name: ruff check
+        run: uvx ruff@0.12.0 check --output-format=github .
+
+      - name: ruff format --check
+        run: uvx ruff@0.12.0 format --check .
+
+  test:
+    name: Tests (pytest + Spark)
+    runs-on: ubuntu-latest
+    env:
+      # Spark needs a resolvable bind address on CI runners, else it can hang on
+      # hostname lookup. Pin everything to loopback.
+      SPARK_LOCAL_IP: "127.0.0.1"
+      # GitHub's standard runner has plenty of RAM; keep the driver modest so the
+      # tiny test fixtures never trip the 4g default on a constrained runner.
+      SPARK_DRIVER_MEMORY: "3g"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Spark 4.1.x requires Java 17+; delta-spark 4.3.0 pairs with it.
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      # `--frozen` installs exactly what uv.lock pins (fails if it's stale), and
+      # includes the `dev` group (pytest) by default.
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # The Delta jar (io.delta:delta-spark_4.1_2.13:4.3.0) is resolved via Ivy on
+      # the first Spark run and cached in ~/.ivy2. Cache it across runs, keyed on the
+      # factory that pins the version, so only the first build hits Maven Central.
+      - name: Cache Ivy (Delta jars)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ivy2
+          key: ivy-${{ runner.os }}-${{ hashFiles('src/spark_session.py') }}
+          restore-keys: |
+            ivy-${{ runner.os }}-
+
+      - name: Run tests
+        run: uv run pytest -q

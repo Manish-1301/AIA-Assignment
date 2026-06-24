@@ -1,0 +1,16 @@
+# dim_promotion — Type 1 promotion dimension, INCREMENTAL (§0.3).
+# Reads only the silver promotions_clean rows whose content changed at this snapshot
+# (snapshot_date == ds, via mode: window, date_col: snapshot_date, lookback 0) and upserts
+# on promo_sk with a row_hash compare guard. Carries the flexible-match scope
+# (sku/category/region + window) and discount_pct that fact_sales resolves against (§0.4).
+# Bounded on snapshot_date (the source's logical date), NOT trans_timestamp — the latter is
+# now a wall-clock load stamp that on a catchup/replay would equal the replay day, not ds.
+name: dim_promotion
+layer: gold
+transform: dim_promotion
+
+inputs:
+  - {key: promotions, layer: silver, table: promotions_clean, mode: window, date_col: snapshot_date, lookback: 0}
+outputs:
+  - {table: dim_promotion, write: merge, keys: [promo_sk], compare: [row_hash]}
+depends_on: []

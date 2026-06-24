@@ -1,0 +1,20 @@
+# store_clean — Type-1 store master, INCREMENTAL per snapshot.
+# Reads ONE quarterly bronze snapshot (mode: snapshot -> snapshot_date={{ ds }}) and
+# upserts on store_id. `compare` makes the merge update a matched store only when an
+# attribute actually changed, so the full-dump snapshot re-listing every store doesn't
+# churn CDF. Partitioned by region.
+name: store_clean
+layer: silver
+transform: conform_store
+
+schedule: "0 0 1 1,4,7,10 *"   # quarterly, mirrors store_reference; gold floors a gold date
+                               # to this cadence to find the right snapshot run.
+# Fire AT the cron instant via CronTriggerTimetable (see silver_dags.py): logical_date ==
+# snapshot date, so the run fires on the quarter start (not after it closes) and ds ==
+# snapshot_date, keeping gold's ExternalTaskSensor floor matching unchanged.
+trigger_on_time: true
+inputs:
+  - {key: snapshot, layer: bronze, table: store_reference, mode: snapshot}
+outputs:
+  - {table: store_clean, write: merge, keys: [store_id], compare: [row_hash], partition: region}
+depends_on: []

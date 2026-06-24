@@ -1,0 +1,11 @@
+# seasonal_calendar — region x month reference. Static (single file, never changes).
+# No partition and no date: ingestion is a whole-table refresh, run on demand.
+name: seasonal_calendar
+layer: bronze
+reader: csv_raw
+raw_subdir: seasonal_calendar
+filename: seasonal_calendar.csv
+partition: none
+
+schedule: null               # static: not scheduled — triggered manually / once
+# no `arrival` block: the file is always present, so there is nothing to wait for

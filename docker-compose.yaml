@@ -1,0 +1,241 @@
+# CPG Sales Intelligence — full-stack docker-compose (single file for the whole project).
+#
+# Two images, three service groups, gated by COMPOSE PROFILES so you can run any subset:
+#   profile `airflow` → postgres + LocalExecutor Airflow (init/web/scheduler/triggerer).
+#                       Orchestrates the bronze→silver→gold pipeline + forecast retrain.
+#                       Image: ./airflow/Dockerfile (airflow + Java 17 + pyspark + delta + duckdb).
+#   profile `app`     → api (FastAPI) + ui (Streamlit) — the serving/demo surface over the
+#                       DuckDB serving DB + forecast artifacts. Image: ./docker/app.Dockerfile.
+#
+# Common invocations (the default profiles come from .env COMPOSE_PROFILES=airflow,app):
+#   docker compose build                     # build both images
+#   docker compose up airflow-init           # one-shot: DB migrate + admin user + cpg_spark pool
+#   docker compose up -d                     # full stack (airflow + api + ui)
+#   COMPOSE_PROFILES=app   docker compose up  # just api + ui (needs the serving DB already built)
+#   COMPOSE_PROFILES=airflow docker compose up # just orchestration
+#
+# Ports: Airflow 8080 (airflow/airflow) · API 8000 (/docs) · UI 8501.
+# The API needs data/warehouse/serving.duckdb — build it once from gold with:
+#   uv run python -m src.serving.views   (or run the pipeline via Airflow first).
+#
+# Postgres here is ONLY Airflow's metadata DB — analytical data is Parquet + DuckDB.
+# Variables (see .env): AIRFLOW_UID, COMPOSE_PROFILES, GOOGLE_API_KEY/GEMINI_API_KEY.
+
+# Pin the Compose project name so it no longer derives from the directory. Compose
+# namespaces volumes/networks/containers by project; before this was pinned, moving the
+# file from airflow/ to the repo root changed the project (airflow -> assignment) and
+# Airflow booted against a fresh, empty metadata DB. A fixed name keeps the same Postgres
+# volume across moves.
+name: cpg
+
+x-airflow-common:
+  &airflow-common
+  build:
+    context: ./airflow
+    dockerfile: Dockerfile
+  image: ${AIRFLOW_IMAGE_NAME:-cpg-airflow:2.10.5}
+  profiles: ["airflow"]
+  environment:
+    &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ''
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__API__AUTH_BACKENDS: 'airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session'
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    # Make the mounted repo importable (so DAGs can `from src.bronze import ...`).
+    PYTHONPATH: /opt/airflow
+    # Point Spark at the Delta jars baked into the image (resolved at build time) so
+    # runtime uses spark.jars instead of an Ivy fetch. The image builds as UID 50000
+    # but runs as AIRFLOW_UID, so the Ivy *resolution cache* isn't writable at runtime
+    # (FileNotFoundException ... resolved-*.xml: Permission denied) — reading these
+    # pre-resolved jars directly sidesteps that and needs no network.
+    SPARK_DELTA_JARS: /home/airflow/.ivy2.5.2/jars/*.jar
+    _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-}
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+    - ./airflow/config:/opt/airflow/config
+    - ./airflow/plugins:/opt/airflow/plugins
+    # The source code, job specs, and the lakehouse data dir, mounted from repo root.
+    - ./src:/opt/airflow/src
+    - ./jobs:/opt/airflow/jobs
+    - ./data:/opt/airflow/data
+    # Forecast artifacts: the retrain DAG writes models/forecast/ here so they persist
+    # across container restarts and the api service can load the latest for serving.
+    - ./models:/opt/airflow/models
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  # ---------------------------------------------------------------- orchestration
+  postgres:
+    image: postgres:13
+    profiles: ["airflow"]
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-triggerer:
+    <<: *airflow-common
+    command: triggerer
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    # yamllint disable rule:line-length
+    command:
+      - -c
+      - |
+        if [[ -z "${AIRFLOW_UID}" ]]; then
+          echo
+          echo -e "\033[1;33mWARNING!!!: AIRFLOW_UID not set!\e[0m"
+          echo "For other operating systems you can get rid of the warning with manually created .env file:"
+          echo "    See: https://airflow.apache.org/docs/apache-airflow/stable/howto/docker-compose/index.html#setting-the-right-airflow-user"
+          echo
+        fi
+        mkdir -p /sources/logs /sources/dags /sources/plugins
+        chown -R "${AIRFLOW_UID}:0" /sources/{logs,dags,plugins}
+        # Runs DB migrate + admin-user create (via the _AIRFLOW_* env below). No
+        # `exec` so the shell continues to the pool setup once the DB is ready.
+        /entrypoint airflow version
+        # Global Spark concurrency cap: the cpg_spark pool serializes the per-source
+        # ingest tasks so only one ~4 GB local-mode driver is alive at a time and the
+        # 7-DAG backfill can't OOM this box. Idempotent — safe to re-run. Bump the
+        # slot count only if you also lower spark.driver.memory to fit RAM.
+        airflow pools set cpg_spark 1 "Serialize local PySpark drivers (1 at a time)"
+    # yamllint enable rule:line-length
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-airflow}
+      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
+      _PIP_ADDITIONAL_REQUIREMENTS: ''
+    user: "0:0"
+    volumes:
+      - ./airflow:/sources
+
+  # `docker compose --profile debug run airflow-cli <args>` for ad-hoc CLI calls.
+  airflow-cli:
+    <<: *airflow-common
+    profiles:
+      - debug
+    environment:
+      <<: *airflow-common-env
+      CONNECTION_CHECK_MAX_COUNT: "0"
+    command:
+      - bash
+      - -c
+      - airflow
+
+  # ------------------------------------------------------------------- serving app
+  # FastAPI over the DuckDB serving views + forecast artifacts. Reads data/ and models/
+  # (the same paths the pipeline writes). LLM routes (/summary, /ask) need a Google key;
+  # without one they return 503 and the metrics/forecast routes still work.
+  api:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+    image: ${APP_IMAGE_NAME:-cpg-app:0.1.0}
+    profiles: ["app"]
+    command: uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - ./src:/app/src        # live reload of application code
+      - ./data:/app/data      # serving.duckdb lives under data/warehouse/
+      - ./models:/app/models  # forecast artifacts for on-demand prediction
+    healthcheck:
+      # The app image has no curl; use stdlib urllib. /health never 500s.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  # Streamlit dashboard — a pure HTTP client of the API (no business logic). Reuses the
+  # same app image; reaches the API over the compose network as http://api:8000.
+  ui:
+    image: ${APP_IMAGE_NAME:-cpg-app:0.1.0}
+    profiles: ["app"]
+    command: streamlit run src/ui/app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      CPG_API_URL: http://api:8000
+    volumes:
+      - ./src:/app/src
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  # Airflow's metadata DB (run history, pools, users). Declared EXTERNAL and bound to the
+  # original volume created when the compose lived in airflow/ (project name "airflow"), so
+  # the existing DAG history survives the move to the repo root. `external` means Compose
+  # uses it as-is and never creates or deletes it. To start clean instead, drop the two
+  # lines below (Compose will then manage a `cpg_postgres-db-volume`).
+  postgres-db-volume:
+    external: true
+    name: airflow_postgres-db-volume

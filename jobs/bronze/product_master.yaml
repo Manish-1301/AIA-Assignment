@@ -1,0 +1,16 @@
+# product_master — catalog (SCD source). Weekly snapshots (Mondays, from 2024-04-01).
+# Every snapshot re-lists all SKUs; list_price drifts between snapshots and is kept
+# verbatim so gold's SCD Type 2 dim_product can capture the history.
+name: product_master
+layer: bronze
+reader: csv_raw
+raw_subdir: product_master
+filename: product_master.csv
+partition: snapshot_date
+
+schedule: "0 0 * * 1"        # every Monday 00:00 (mirrors the weekly generation cadence)
+arrival:
+  poke_interval_minutes: 5
+  window_minutes: 120
+  mode: reschedule
+  on_timeout: fail        # fail-and-stop (PLAN §0.2): generator always emits a file (even empty)

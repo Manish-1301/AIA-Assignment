@@ -1,0 +1,15 @@
+# dim_product — SCD Type 2, Option B (incremental) — PLAN.md §0.3.
+# Reads ONLY this snapshot's silver change-points (product_clean filtered to
+# snapshot_date == ds via mode: window, lookback 0). The transform shapes each into an
+# open version (product_sk = sha2(sku|valid_from), valid_from = ds, is_current = true);
+# write: scd2 then runs the two-leg merge (close prior current version, open this one)
+# reading only the gold current slice. row_hash is the idempotency guard.
+name: dim_product
+layer: gold
+transform: dim_product
+
+inputs:
+  - {key: products, layer: silver, table: product_clean, mode: window, date_col: snapshot_date, lookback: 0}
+outputs:
+  - {table: dim_product, write: scd2, business_key: sku}
+depends_on: []

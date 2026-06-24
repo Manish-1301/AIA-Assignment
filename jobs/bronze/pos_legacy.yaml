@@ -1,0 +1,16 @@
+# pos_legacy — older POS for East + North stores, CSV schema v1. Daily.
+# All-string read; injected DQ noise (null store, bad qty, currency/date variants)
+# is carried into bronze verbatim for silver to handle.
+name: pos_legacy
+layer: bronze
+reader: csv_raw
+raw_subdir: sales/pos_legacy
+filename: "pos_legacy_{ymd}.csv"
+partition: date              # date | snapshot_date | none
+
+schedule: "0 0 * * *"        # the run for each business date begins at 00:00
+arrival:
+  poke_interval_minutes: 5   # check for the file every 5 min...
+  window_minutes: 120        # ...for up to 2h (00:00 -> 02:00) to tolerate late files
+  mode: reschedule           # reschedule | deferrable | poke
+  on_timeout: fail           # sales file is mandatory: fail (and alert) if it never lands

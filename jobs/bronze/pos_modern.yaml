@@ -1,0 +1,20 @@
+# pos_modern — newer POS for West + South stores, CSV schema v2. Daily.
+# Temporal schema drift: `discount` only appears after the 2025-01-01 POS upgrade.
+# The csv_schema_drift reader detects it by presence and pads it null pre-cutover,
+# so every partition shares one stable column set.
+name: pos_modern
+layer: bronze
+reader: csv_schema_drift
+raw_subdir: sales/pos_modern
+filename: "pos_modern_{ymd}.csv"
+partition: date
+
+schedule: "0 0 * * *"
+arrival:
+  poke_interval_minutes: 5
+  window_minutes: 120
+  mode: reschedule
+  on_timeout: fail
+
+params:
+  columns: [txn_id, event_time, sku, store_id, qty, price, discount, currency]

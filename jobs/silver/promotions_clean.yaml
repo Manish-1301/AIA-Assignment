@@ -1,0 +1,20 @@
+# promotions_clean — one row per promo, INCREMENTAL per snapshot.
+# Reads ONE monthly bronze snapshot (mode: snapshot -> snapshot_date={{ ds }}) and upserts
+# on promo_id. Each monthly snapshot re-lists active + upcoming promos, so `compare` keeps
+# the merge from re-writing (and re-emitting CDF for) a promo whose definition is unchanged.
+# Partitioned by region.
+name: promotions_clean
+layer: silver
+transform: conform_promotions
+
+schedule: "0 0 1 * *"          # monthly, mirrors promotions; gold floors a gold date to
+                               # this cadence to find the right snapshot run.
+# Fire AT the cron instant via CronTriggerTimetable (see silver_dags.py): logical_date ==
+# snapshot date, so the run fires on the 1st (not after the month closes) and ds ==
+# snapshot_date, keeping gold's ExternalTaskSensor floor matching unchanged.
+trigger_on_time: true
+inputs:
+  - {key: snapshot, layer: bronze, table: promotions, mode: snapshot}
+outputs:
+  - {table: promotions_clean, write: merge, keys: [promo_id], compare: [row_hash], partition: region}
+depends_on: []

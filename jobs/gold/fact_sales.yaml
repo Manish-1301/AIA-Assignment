@@ -1,0 +1,20 @@
+# fact_sales — transaction-line grain fact (PLAN.md §0.3/§0.4).
+# Reads a bounded silver window event_date in [ds-4, ds] (mode: window, lookback 4) so a
+# run for ds never sees future data yet still re-folds <=3-day-late arrivals into their
+# correct event_date partition. Product joined AS-OF event_date against dim_product SCD-2;
+# region resolved via dim_store; the flexible promo match (sku-or-category + region + date,
+# tie-broken specificity > discount > promo_id) sets promo_sk / is_promo / promo_match_count.
+# MERGE on transaction_id; partitioned + pruned by event_date.
+name: fact_sales
+layer: gold
+transform: fact_sales
+
+inputs:
+  - {key: transactions, layer: silver, table: transactions_clean, mode: window, date_col: event_date, lookback: 4}
+  - {key: products,     layer: gold,   table: dim_product,    mode: full}
+  - {key: stores,       layer: gold,   table: dim_store,      mode: full}
+  - {key: dates,        layer: gold,   table: dim_date,       mode: full}
+  - {key: promotions,   layer: gold,   table: dim_promotion,  mode: full}
+outputs:
+  - {table: fact_sales, write: merge, keys: [transaction_id], partition: event_date, prune: event_date}
+depends_on: [dim_product, dim_store, dim_date, dim_promotion]

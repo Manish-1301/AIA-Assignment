@@ -1,0 +1,17 @@
+# product_clean — SCD-2 change-points, INCREMENTAL per snapshot.
+# Reads ONE weekly bronze snapshot (mode: snapshot -> snapshot_date={{ ds }}). The bronze
+# product_master feed is ALREADY changes-only (genesis seed + each Monday's launches /
+# modifications / discontinuations), so every snapshot row is a change-point — no self-read
+# / diff needed. INSERT-only merge keyed (sku, snapshot_date) makes a re-run a no-op and
+# keeps the full change-point history gold's SCD-2 dim_product walks. Partitioned by category.
+name: product_clean
+layer: silver
+transform: conform_product
+
+schedule: "0 0 * * 1"          # weekly Mondays, mirrors the product_master snapshot cadence
+trigger_on_time: true          # CronTriggerTimetable: logical_date == snapshot_date (§0.2)
+inputs:
+  - {key: snapshot, layer: bronze, table: product_master, mode: snapshot}
+outputs:
+  - {table: product_clean, write: merge, keys: [sku, snapshot_date], insert_only: true, partition: category}
+depends_on: []

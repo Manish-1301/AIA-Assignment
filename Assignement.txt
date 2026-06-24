@@ -1,0 +1,167 @@
+AIA Engineer - Vibe Coding Evaluation Project
+
+OVERVIEW
+--------
+This evaluation project assesses internal candidates for the AI Acceleration Engineer role.
+You are given a realistic client problem statement and requirements. Your job is to build
+a working skeleton using AI-assisted coding tools (Claude Code), just as you would on the
+AIA team.
+
+Time box: 2 weeks. Candidates should submit deliverables within the 2-week window.
+
+PROBLEM STATEMENT
+-----------------
+Client Scenario
+
+A mid-size CPG company wants to understand its sales performance across product categories
+and regions. They have historical transaction data and want:
+
+1. A clean, reliable data foundation
+   - Raw transaction data needs to be ingested, validated, and stored in a queryable format.
+   - The data has quality issues (nulls, inconsistent formats) that must be handled.
+
+2. Predictive intelligence
+   - Forecast revenue based on product category, region, and seasonal patterns.
+   - Experiment with AI-powered insights such as:
+     * Natural language summaries of data trends
+     * Question answering over the data
+
+3. An API that serves both predictions and insights
+   - Downstream applications and dashboards need programmatic access to:
+     * Predictions
+     * Data summaries
+     * AI-generated insights
+
+4. A simple interface to interact with the system
+   - Business users want to:
+     * View key metrics
+     * Request predictions
+     * Ask questions about data
+   - No coding required.
+
+5. Production readiness
+   - Containerized
+   - Tested
+   - Deployable via CI/CD
+   - Easy for a project team to inherit and extend
+
+DATA LANDSCAPE
+--------------
+
+1. Sales Transactions
+   - Timestamped purchase events
+   - SKU, quantity, price, region/store
+   - In a real CPG environment these flow from multiple POS systems and
+online channels
+   - Real-world challenges:
+     * Schema drift
+     * Late-arriving records
+     * Deduplication after retries
+     * Currency/unit normalization
+
+2. Product Master / Catalog
+   - SKU metadata
+   - Category
+   - Brand
+   - Package size
+   - List price
+   - Launch date
+   - Slow-changing dimension
+
+3. Regional / Store Reference
+   - Store-to-region mapping
+   - Demographic context
+   - Seasonal calendars
+   - Weather overlays (optional)
+
+4. Optional Secondary Sources
+   - Marketing campaign exposure
+   - Promotion windows
+   - Competitive pricing snapshots
+   - Other demand drivers
+
+Realistic data-quality issues are part of the problem.
+
+REQUIREMENTS
+------------
+
+Build a working skeleton that addresses the problem statement above.
+
+Functional Requirements
+-----------------------
+- Data flows end-to-end: ingestion through a user-facing interface
+- Predictions are based on actual data patterns, not hardcoded values
+- Includes an AI/LLM-powered component
+- System can be started and used by someone unfamiliar with the codebase
+- Tests exist and pass
+
+Non-Functional Requirements
+---------------------------
+- Containerized (Docker)
+- CI pipeline defined (GitHub Actions or equivalent)
+- Architecture decisions documented (minimum 1 ADR)
+- Clear extension points documented
+
+What Is NOT Required
+--------------------
+- Deep ML sophistication
+- Production-grade infrastructure
+- Maximum code volume
+- Single-domain perfection at the expense of everything else
+
+TECHNOLOGY CHOICE
+-----------------
+Use any language and framework (Claude, OpenAI, or a local model).
+
+WHAT TO SUBMIT
+--------------
+
+1. Git Repository
+   - Working source code
+   - Tests
+   - Setup and run instructions
+   - Containerized deployment
+   - CI pipeline
+   - Meaningful git history
+
+2. Video Demo (5–10 minutes)
+   Cover:
+   - Architecture overview
+   - Live demo
+   - AI tool usage
+   - What you'd build next
+
+3. Methodology Spreadsheet (.xlsx)
+
+Sheet: Time Log
+   - Duration
+   - Area worked on
+   - AI tool used
+   - What AI generated
+   - What you changed/overrode
+
+Sheet: Tool Usage Summary
+   - Total time
+   - Time split
+   - Primary AI tool
+   - % AI-generated code
+   - % modified
+   - Biggest AI win and miss
+
+Sheet: Decision Log
+   - Options considered
+   - Why you chose it
+   - AI suggestion
+   - Whether you followed AI
+
+LOGISTICS
+---------
+- Company-wide internal posting
+- Offline process
+- No interviews or live sessions
+- Complete independently within 2 weeks
+
+Submission Package:
+1. Git repository
+2. Video demo (5–10 minutes)
+3. Methodology spreadsheet (.xlsx)
