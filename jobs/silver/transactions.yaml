@@ -1,0 +1,28 @@
+# transactions — the canonical, cleaned, validated sales line table (+ quarantine).
+# Daily + incremental. Reads ONLY the three bronze sales feeds for the run's file_date
+# (mode: date -> date={{ ds }}); per PLAN.md §0.3 it does NOT read the reference tables
+# (region/promo/FK-validity move to gold). A bronze file dated D carries event_date D-1
+# plus <=3-day-late stragglers (D-2..D-4); the transform unifies, parses the mixed
+# per-source timestamps, normalizes currency, dedups retries, validates -> quarantine,
+# and computes row_hash. transactions_clean is partitioned by **event_date** and MERGEd on
+# transaction_id, so each late row upserts into its correct event_date partition. Under
+# fail-and-stop + depends_on_past every earlier file is already processed, so reading only
+# file_date=D is point-in-time (never future) and self-consistent — no window re-scan.
+name: transactions
+layer: silver
+transform: unify_transactions
+
+schedule: "0 0 * * *"          # daily, same cadence as the bronze sales sources
+trigger_on_time: true          # CronTriggerTimetable: logical_date == file_date (§0.2)
+
+inputs:
+  - {key: pos_legacy, layer: bronze, table: pos_legacy, mode: date}
+  - {key: pos_modern, layer: bronze, table: pos_modern, mode: date}
+  - {key: online,     layer: bronze, table: online,     mode: date}
+
+outputs:   # transactions_clean: event_date-partitioned, MERGE on transaction_id (late rows
+           # land in the right partition); quarantine: idempotent per-file_date overwrite.
+  - {table: transactions_clean, write: merge, keys: [transaction_id], partition: event_date, prune: event_date}
+  - {table: quarantine,         write: replace_where, partition: file_date}
+
+depends_on: []                 # no reference deps anymore — only the 3 bronze sales feeds

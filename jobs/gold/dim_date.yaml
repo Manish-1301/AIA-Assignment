@@ -1,0 +1,13 @@
+# dim_date — calendar dimension over a fixed wide window (pre-generated so facts
+# always resolve a date_sk, with no coupling to the transactions date range).
+# Season / is_holiday_period are folded in by month from silver seasonal_clean
+# (region-invariant in this data); date_sk is the yyyymmdd smart key.
+name: dim_date
+layer: gold
+transform: dim_date
+
+inputs:
+  - {key: seasonal, layer: silver, table: seasonal_clean, mode: full}
+outputs:
+  - {table: dim_date, write: overwrite}   # static calendar, full refresh
+depends_on: []

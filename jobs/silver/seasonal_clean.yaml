@@ -1,0 +1,13 @@
+# seasonal_clean — type the static region x month seasonal calendar.
+# Trivial conform (cast month to int, is_holiday_period to boolean, trim region);
+# feeds seasonal features for the forecast and a season lookup for gold.
+name: seasonal_clean
+layer: silver
+transform: conform_seasonal
+
+schedule: null                 # static reference: triggered manually / once
+inputs:
+  - {key: seasonal, layer: bronze, table: seasonal_calendar, mode: full}
+outputs:
+  - {table: seasonal_clean, write: overwrite}   # Delta full rebuild
+depends_on: []

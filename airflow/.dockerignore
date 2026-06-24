@@ -1,0 +1,7 @@
+# The Airflow image (airflow/Dockerfile) only does FROM + RUN — it COPYs nothing from
+# the build context, so keep the context that gets sent to the daemon minimal.
+logs/
+config/
+plugins/
+dags/
+.env

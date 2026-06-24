@@ -1,0 +1,17 @@
+# fact_sales_daily — aggregate at event_date x category x region, feeding the forecast.
+# Built from fact_sales joined to dim_product (for the as-of category). Measures:
+# total_quantity, gross/discount/net revenue, txn_count, promo_txn_count.
+# PER-DATE, POINT-IN-TIME: reads the same bounded fact window event_date in [ds-4, ds]
+# (mode: window, lookback 4) and recomputes each of those days' aggregate over ALL its rows,
+# then upserts. The window both bounds it (no future dates) and refreshes the last few days
+# so a late arrival's day is recomputed. The (full-partition) window read gives all rows of a
+# date, which an aggregate must be recomputed over.
+name: fact_sales_daily
+layer: gold
+transform: fact_sales_daily
+
+inputs:
+  - {key: facts, layer: gold, table: fact_sales, mode: window, date_col: event_date, lookback: 4}
+outputs:
+  - {table: fact_sales_daily, write: merge, keys: [event_date, category, region], partition: event_date, prune: event_date}
+depends_on: [fact_sales]

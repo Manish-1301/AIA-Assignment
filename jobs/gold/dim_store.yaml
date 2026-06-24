@@ -1,0 +1,15 @@
+# dim_store — Type 1 store dimension, INCREMENTAL (§0.3).
+# Reads only the silver store_clean rows whose content changed at this snapshot
+# (snapshot_date == ds, via mode: window, date_col: snapshot_date, lookback 0) and upserts
+# on store_sk with a row_hash compare guard. Empty no-op on a non-quarter-start day.
+# Bounded on snapshot_date (the source's logical date), NOT trans_timestamp — the latter is
+# now a wall-clock load stamp that on a catchup/replay would equal the replay day, not ds.
+name: dim_store
+layer: gold
+transform: dim_store
+
+inputs:
+  - {key: stores, layer: silver, table: store_clean, mode: window, date_col: snapshot_date, lookback: 0}
+outputs:
+  - {table: dim_store, write: merge, keys: [store_sk], compare: [row_hash]}
+depends_on: []

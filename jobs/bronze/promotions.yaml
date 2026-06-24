@@ -1,0 +1,20 @@
+# promotions — promo windows. Monthly snapshots (1st of month).
+# Overlapping windows and phantom-SKU promos are kept as DQ noise; silver derives
+# per-transaction is_promo by joining these windows.
+name: promotions
+layer: bronze
+reader: csv_raw
+raw_subdir: promotions
+filename: promotions.csv
+partition: snapshot_date
+
+schedule: "0 0 1 * *"        # files land monthly on the 1st
+# Fire AT the cron instant via CronTriggerTimetable (see bronze_dags.py): the run's
+# logical_date == the snapshot date, so it ingests ON the 1st instead of after the month
+# closes. Standard interval cron created this run a full period late -> manual backfills.
+trigger_on_time: true
+arrival:
+  poke_interval_minutes: 5
+  window_minutes: 120
+  mode: reschedule
+  on_timeout: fail        # fail-and-stop (PLAN §0.2): generator always emits a file (even empty)

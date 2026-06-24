@@ -1,0 +1,29 @@
+[project]
+name = "cpg-sales-platform"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.4.6",
+    "pandas>=3.0.3",
+    "pyspark==4.1.1",  # pinned to 4.1.1: the highest Spark delta-spark 4.3.0 supports
+    "delta-spark==4.3.0",  # merge-capable lakehouse for silver/gold; the _4.1 build pairs with Spark 4.1.x
+    "duckdb==1.4.1",  # pinned: the `ui` extension is only published for specific releases (1.4.1 has it; 1.4.5/1.5.x do not)
+    "pyyaml>=6.0",  # job specs (jobs/<layer>/*.yaml) drive the metadata-driven pipeline
+    "statsforecast>=2.0",  # Step 7 forecast: classical per-series models (AutoARIMA/ETS) with exogenous regressors
+    "joblib>=1.4",  # persist fitted forecast artifacts to models/ (latest-wins, loaded on-demand by the API)
+    "google-genai>=1.0",  # Step 8 LLM: Gemini single-call client (GeminiClient) behind the swappable LLMClient seam
+    "google-adk>=1.0",  # Step 8 LLM: Gemini-native text-to-SQL agent (run_sql tool wraps the read-only guard)
+    "fastapi>=0.115",  # Step 9 API: serves metrics, forecast, NL summary, and text-to-SQL Q&A
+    "uvicorn>=0.30",  # Step 9 API: ASGI server that runs the FastAPI app
+    "streamlit>=1.40",  # Step 10 UI: no-code dashboard (metrics, forecast, summary, ask)
+    "requests>=2.32",  # Step 10 UI: Streamlit calls the FastAPI backend over HTTP
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

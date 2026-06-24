@@ -1,0 +1,19 @@
+# store_reference — store master. Quarterly snapshots (1st of Jan/Apr/Jul/Oct).
+# Slowly-changing; each snapshot re-lists all stores.
+name: store_reference
+layer: bronze
+reader: csv_raw
+raw_subdir: store_reference
+filename: store_reference.csv
+partition: snapshot_date
+
+schedule: "0 0 1 1,4,7,10 *"  # files land quarterly on the 1st of Jan/Apr/Jul/Oct
+# Fire AT the cron instant via CronTriggerTimetable (see bronze_dags.py): the run's
+# logical_date == the snapshot date, so it ingests ON the quarter start instead of after
+# the quarter closes. Standard interval cron created this run a quarter late -> backfills.
+trigger_on_time: true
+arrival:
+  poke_interval_minutes: 5
+  window_minutes: 120
+  mode: reschedule
+  on_timeout: fail        # fail-and-stop (PLAN §0.2): generator always emits a file (even empty)

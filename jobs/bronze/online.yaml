@@ -1,0 +1,21 @@
+# online — e-commerce channel, newline-delimited JSON orders. Daily.
+# Each order nests an `items` array; json_explode flattens to line-item grain,
+# keeping order_id + item_index as the line identity (online has no per-line id).
+name: online
+layer: bronze
+reader: json_explode
+raw_subdir: sales/online
+filename: "online_{ymd}.json"
+partition: date
+
+schedule: "0 0 * * *"
+arrival:
+  poke_interval_minutes: 5
+  window_minutes: 120
+  mode: reschedule
+  on_timeout: fail
+
+params:
+  keep: [order_id, order_ts, channel, customer_region, currency]
+  explode: items
+  item_fields: [sku, quantity, unit_price, discount]
